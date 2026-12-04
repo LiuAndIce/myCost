@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>月迹 · 个人记账</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="responsive.css?v=accounts1">
+  <script src="app.js?v=1.0.0" defer></script>
+</head>
+<body>
+  <main id="auth" class="auth">
+    <div class="brand-icon" aria-hidden="true">月</div>
+    <h1>月迹 · 个人记账</h1>
+    <form id="auth-form" method="post">
+      <h2 id="auth-title">登录账本</h2>
+      <label>邮箱<input name="email" type="email" autocomplete="username" required maxlength="254"></label>
+      <label>密码<input name="password" type="password" autocomplete="current-password" required minlength="10" maxlength="128"></label>
+      <p id="auth-status" role="status" aria-live="polite"></p>
+      <button id="auth-submit" class="button primary" type="submit">登录</button>
+      <button id="auth-switch" class="button" type="button">注册新账号</button>
+      <button id="auth-guest" class="button" type="button" disabled>游客登录</button>
+    </form>
+    <p class="dialog-copy">游客账目仅暂存在当前标签页，退出时清空。</p>
+  </main>
+  <div class="shell" hidden>
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-icon">月</div><div><strong>月迹</strong><small>PERSONAL LEDGER</small></div></div>
+      <div class="side-label">个人账本</div>
+      <div class="side-active">▤ <span>月度概览</span></div>
+      <div class="side-note"><strong>个人账本</strong><p id="storage-note">账目保存在你的账号中。共用设备请在使用后退出。</p></div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><div class="breadcrumb">账本 <span>/</span> 月度概览</div><div class="header-actions"><button class="button ghost" type="button" id="import-button">导入账单 / 备份</button><button class="button ghost" type="button" id="export-button">导出本月 CSV</button><button class="button primary" type="button" id="add-button">＋ 记一笔</button></div></header>
+      <div class="intro"><div><span class="eyebrow">MONTHLY OVERVIEW</span><h1>每一笔，都心中有数。</h1><p>记录日常收支，看清这个月的钱花在哪里。</p></div><label class="month-control">查看月份 <input type="month" id="month-picker"></label></div>
+      <div class="account-line"><span id="account-email"></span><button type="button" class="button" id="logout">退出登录</button></div>
+      <div id="message" class="message" role="status" aria-live="polite" hidden></div>
+      <section class="metrics" id="metrics" aria-label="月度统计"></section>
+      <div class="content-grid">
+        <section class="ledger-section"><div class="section-title"><div><span class="eyebrow">01 / TRANSACTIONS</span><h2>收支明细</h2></div><span id="row-count" class="muted"></span></div><div class="filters"><label class="search">⌕ <input type="search" id="search" placeholder="搜索分类、备注或交易对象"></label><label class="filter-label">类型 <select id="type-filter"><option value="">全部</option><option value="支出">支出</option><option value="收入">收入</option></select></label></div><div class="table-scroll"><table><thead><tr><th>日期 / 说明</th><th>分类</th><th>来源</th><th>金额</th><th><span class="sr-only">操作</span></th></tr></thead><tbody id="rows"></tbody></table></div></section>
+        <section class="analysis-section"><div class="section-title"><div><span class="eyebrow">02 / BREAKDOWN</span><h2>支出分类</h2></div></div><div id="category-chart" class="chart"></div><div class="tip"><strong>账本小贴士</strong><p>按月查看净结余和支出结构。付款平台只是交易来源，不会重复计为另一笔支出。</p></div></section>
+      </div>
+      <footer>月迹 · 个人记账</footer>
+    </main>
+  </div>
+
+  <dialog id="entry-dialog" aria-labelledby="entry-title"><form id="entry-form" novalidate><div class="dialog-head"><div><span class="eyebrow">LEDGER ENTRY</span><h2 id="entry-title">记一笔</h2></div><button type="button" class="close" data-close="entry-dialog" aria-label="关闭">×</button></div><input name="id" type="hidden"><div class="segmented" role="group" aria-label="收支类型"><button type="button" data-kind="支出" class="selected">支出</button><button type="button" data-kind="收入">收入</button></div><input type="hidden" name="type" value="支出"><div class="form-grid"><label>金额（元）<span>*</span><input name="amount" type="number" min="0.01" max="9999999.99" step="0.01" inputmode="decimal" required placeholder="0.00"></label><label>日期<span>*</span><input name="date" type="date" required></label><label>分类<span>*</span><select name="category" required></select></label><label>来源<select name="source"><option>手工记录</option><option>微信</option><option>支付宝</option></select></label></div><label>交易对象 / 备注<input name="note" maxlength="100" placeholder="例如：午餐、兼职收入"></label><p class="form-error" id="entry-error" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="button delete" id="delete-button" hidden>删除</button><button type="button" class="button ghost" data-close="entry-dialog">取消</button><button type="submit" class="button primary">保存记录</button></div></form></dialog>
+
+  <dialog id="import-dialog" aria-labelledby="import-title"><div class="dialog-head"><div><span class="eyebrow">LOCAL IMPORT</span><h2 id="import-title">导入账单</h2></div><button type="button" class="close" data-close="import-dialog" aria-label="关闭">×</button></div><p class="dialog-copy">选择微信、支付宝导出的 CSV 账单，或本应用导出的备份。文件仅在本机读取；导入前可核对识别结果。请勿将真实账单放进课程交付包。</p><label class="file-zone">选择 CSV 文件<input id="bill-file" type="file" accept=".csv,text/csv"></label><div id="import-preview" hidden><div class="preview-stats" id="preview-stats"></div><div id="preview-list" class="preview-list"></div><p class="muted">重复交易会自动跳过。导入后可逐笔编辑分类。</p></div><p class="form-error" id="import-error" role="alert" hidden></p><div class="dialog-actions"><button class="button ghost" type="button" data-close="import-dialog">取消</button><button class="button primary" type="button" id="confirm-import" disabled>确认导入</button></div></dialog>
+</body>
+</html>

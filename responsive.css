@@ -1,0 +1,23 @@
+.ledger-section, .analysis-section { min-width: 0; }
+.table-scroll { max-width: 100%; }
+@media (max-width: 700px) {
+  .filters { min-width: 0; }
+  .search { min-width: 0; }
+  .filter-label { flex: none; }
+  table { table-layout: fixed; width: 100%; }
+  th:nth-child(1), td:nth-child(1) { width: 43%; }
+  th:nth-child(2), td:nth-child(2) { width: 17%; }
+  th:nth-child(3), td:nth-child(3) { display: none; }
+  th:nth-child(4), td:nth-child(4) { width: 28%; }
+  th:nth-child(5), td:nth-child(5) { width: 12%; }
+  th, td { overflow: hidden; text-overflow: ellipsis; }
+  .desc { overflow: hidden; text-overflow: ellipsis; }
+  .edit { padding: 4px 0; }
+}
+.auth { width: min(100% - 40px, 360px); margin: 10vh auto; }
+.auth h1 { font-size: 25px; }
+.auth h2 { font-size: 17px; }
+.auth label { display: block; margin: 16px 0; font-size: 14px; }
+.auth input { display: block; margin-top: 7px; width: 100%; padding: 10px; border: 1px solid #cfded3; border-radius: 4px; }
+#auth-status { min-height: 1.4em; font-size: 13px; color: #8d4634; }
+.account-line { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 13px; overflow-wrap: anywhere; }
