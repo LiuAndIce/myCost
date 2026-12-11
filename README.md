@@ -1,6 +1,6 @@
 # 月迹 · MyCost
 
-月迹是一个面向个人的中文收支记录工具。它支持邮箱账号、游客模式、月度统计、微信/支付宝 CSV 导入、CSV 导出，以及 Android 客户端。
+月迹是一个面向个人的中文收支记录工具。它支持邮箱账号、游客模式、月度统计、微信/支付宝账单导入、CSV 导出、收入计算器，以及 Android 客户端。
 
 **在线使用：** <https://mycost.qirin.love/>
 
@@ -9,9 +9,10 @@
 - 邮箱注册与登录：账本按账号隔离，服务端保存并校验并发版本。
 - 游客登录：不需要邮箱；账目只保存在当前浏览器标签页，退出游客模式会清除临时账本。
 - 记一笔：收入、支出、日期、分类、来源和备注。
-- 月度概览：收入、支出、结余、明细筛选和支出分类图。
-- 账单导入：识别微信、支付宝和月迹自己的 CSV；重复交易会跳过。
+- 月度概览：收入、支出、结余、明细筛选和可展开的支出分类明细。未识别的记录保留在「其他-未分类」，可以逐笔修改。
+- 账单导入：支持微信、支付宝 CSV，以及 `.xlsx` / `.xls` 工作簿和月迹 CSV 备份；预览后确认，重复或无效交易会跳过。普通表格至少需要日期、收支类型和金额列。
 - 账本导出：导出当前月份 CSV，可导入邮箱账号长期保存。
+- 收入计算器：月薪/日薪、固定工作日、周末计薪、上下班与午休时间、餐补/交通/房补等补贴、实时估算和 PNG 截图。
 - Android 客户端：使用正式 HTTPS 站点，支持登录、游客模式和系统文件选择器。
 
 ## 快速开始
@@ -20,7 +21,7 @@
 
 ## Android 安装包
 
-从 [Releases](https://github.com/LiuAndIce/myCost/releases) 下载 `mycost-1.0.0.apk`，或使用仓库中的 [`releases/mycost-1.0.0.apk`](releases/mycost-1.0.0.apk)。
+Android 安装包仍为 **v1.0.0**。从 [v1.0.0 Release](https://github.com/LiuAndIce/myCost/releases/tag/v1.0.0) 下载 `mycost-1.0.0.apk`，或使用仓库中的 [`releases/mycost-1.0.0.apk`](releases/mycost-1.0.0.apk)。v1.1.0 是网站和服务端更新，没有新 APK。
 
 ```text
 SHA-256: 5b97f64a69910123aef736641c4044decd6c4fd7ef3ac2f03c9287805fda38a2
@@ -34,19 +35,29 @@ SHA-256: 5b97f64a69910123aef736641c4044decd6c4fd7ef3ac2f03c9287805fda38a2
 
 ## 本地开发
 
-网页和服务端使用 Node.js 22。服务端需要一个可写数据目录：
+网页是仓库根目录中的静态文件，可直接打开 `index.html` 检查游客界面；账号接口需要 Node.js 22 与 HTTPS 反向代理。服务端需要一个可写数据目录：
 
 ```bash
 DATABASE=/tmp/mycost.sqlite node server.cjs
 ```
 
-服务端默认监听 `127.0.0.1:18766`，网页由 Nginx 或其他 HTTPS 站点提供；接口会校验 `https://mycost.qirin.love` 的请求来源。不要在公网直接暴露服务端端口。
+服务端默认监听 `127.0.0.1:18766`，网页由 Nginx 或其他 HTTPS 站点提供；接口会校验 `https://mycost.qirin.love` 的请求来源。本地直接打开页面时，账号接口不可用，游客模式和计算器仍可使用。不要在公网直接暴露服务端端口。
 
 游客逻辑检查：
 
 ```bash
 node guest-check.cjs
 ```
+
+浏览器回归检查（Python 3、Playwright、openpyxl）：
+
+```bash
+python -m pip install -r tests/requirements.txt
+python -m playwright install chromium
+python tests/verify_upgrade.py
+```
+
+已有 Edge/Chrome 时可通过 `MYCOST_BROWSER` 指定浏览器可执行文件。测试使用虚构账单和游客会话；设置 `MYCOST_URL=https://mycost.qirin.love/` 可检查已部署网站。
 
 Android 构建需要 Android SDK 34、Build Tools 34.0.0、JDK 17 和一个不提交到仓库的签名密钥：
 
@@ -63,15 +74,19 @@ bash android/build.sh releases/mycost-1.0.0.apk
 
 邮箱账号的账目存储在服务端 SQLite 中，密码只保存为带随机盐的 scrypt 哈希，会话使用 HttpOnly、Secure、SameSite Cookie。线上数据库备份保留在服务器本机，不包含在仓库或 Release。游客账目不会写入服务端。
 
-账单文件在导入前由客户端解析；不要把真实账单、密码、Token 或数据库文件放入课程交付包。
+账单文件在浏览器本地解析，确认导入后账号账目才会提交给服务端。收入计算器设置只保存在当前浏览器 `localStorage`，估算值不会自动写入账本。周末额外计薪选项按本月已过的每个周末都出勤估算，不适合零星加班的精确结算。
+
+不要把真实账单、密码、Token 或数据库文件放入仓库或课程交付包。
+
+`vendor/` 内包含 [SheetJS CE 0.20.3](https://sheetjs.com/)（Apache-2.0）和 [html2canvas 1.4.1](https://html2canvas.hertzen.com/)（MIT），许可证分别见 `vendor/LICENSE.sheetjs` 和 `vendor/LICENSE.html2canvas`。
 
 ## 发布流程
 
 1. 修改网页、服务端或 Android 源码并运行针对性检查。
-2. 更新 `android/AndroidManifest.xml` 的版本号，使用同一签名密钥构建 APK。
-3. 更新 README 中的版本、SHA-256 和 `docs/releases/` 说明。
-4. 提交到 `main`，创建 `vX.Y.Z` 标签和 GitHub Release，上传 APK。
-5. 线上发布前先备份 SQLite，完成邮箱账号、游客、导入导出和旧站回归验收。
+2. 若发布 Android 版本，更新 `android/AndroidManifest.xml`，使用同一签名密钥构建 APK，并记录 SHA-256；网站更新不需要重建 APK。
+3. 更新 README 和 `docs/releases/` 说明，明确网站与 APK 版本。
+4. 提交到 `main`，创建 `vX.Y.Z` 标签和 GitHub Release；有新版 APK 时才上传它。
+5. 线上发布前先备份 SQLite，完成邮箱账号、游客、导入导出和旧站回归验收。详见 [`docs/deployment.md`](docs/deployment.md)。
 
 ## 许可证
 

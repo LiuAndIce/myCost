@@ -1,6 +1,9 @@
 "use strict";
 
-const CATEGORIES = { "支出": ["餐饮", "交通", "购物", "学习", "居住", "娱乐", "其他"], "收入": ["工资", "兼职", "礼金", "退款", "其他收入"] };
+const CATEGORIES = {
+  "支出": ["餐饮", "交通", "购物", "居住", "水电燃气", "通讯网费", "学习", "医疗健康", "娱乐休闲", "人情往来", "旅行出行", "数码家电", "运动健身", "保险税费", "宠物", "其他-未分类"],
+  "收入": ["工资", "日薪/劳务", "兼职", "奖金", "报销", "礼金", "退款", "投资理财", "其他收入-未分类"]
+};
 const $ = (selector) => document.querySelector(selector);
 const money = (amount) => `¥${amount.toFixed(2)}`;
 
@@ -15,6 +18,14 @@ function validEntry(e) {
     Object.hasOwn(CATEGORIES, e.type) && CATEGORIES[e.type].includes(e.category) &&
     Number.isFinite(e.amount) && e.amount >= 0.01 && e.amount <= 9999999.99 && Math.round(e.amount * 100) / 100 === e.amount &&
     ["手工记录", "微信", "支付宝"].includes(e.source) && typeof e.note === "string" && e.note.length <= 100;
+}
+function migrateEntry(entry) {
+  if (!entry || typeof entry !== "object") return entry;
+  const migrated = {...entry};
+  if (migrated.type === "支出" && migrated.category === "其他") migrated.category = classify("支出", migrated.note || "");
+  if (migrated.type === "支出" && migrated.category === "娱乐") migrated.category = "娱乐休闲";
+  if (migrated.type === "收入" && migrated.category === "其他收入") migrated.category = "其他收入-未分类";
+  return migrated;
 }
 let entries = [];
 let revision;
@@ -36,7 +47,7 @@ async function loadAccount() {
   try { saved = sessionStorage.getItem(guestKey); } catch { saved = null; }
   if (saved !== null) {
     try {
-      const list = JSON.parse(saved);
+      const list = JSON.parse(saved).map(migrateEntry);
       if (!Array.isArray(list) || list.length > 10000 || !list.every(validEntry)) throw new Error();
       enterGuest(list);
       return;
@@ -44,7 +55,7 @@ async function loadAccount() {
   }
   try {
     const ledger = await api('ledger');
-    entries = ledger.entries; revision = ledger.revision;
+    entries = ledger.entries.map(migrateEntry); revision = ledger.revision;
     $('#account-email').textContent = ledger.email;
     render(); $('#auth').hidden = true; $('.shell').hidden = false;
   } catch (error) {
@@ -136,7 +147,19 @@ function render() {
   if (!rows.length) { const row = el("tr"); const cell = el("td", "empty", "这个月份暂无符合条件的记录。"); cell.colSpan = 5; row.append(cell); rows.push(row); }
   $("#rows").replaceChildren(...rows);
   const groups = Object.entries(month.filter((e) => e.type === "支出").reduce((map, e) => { map[e.category] = (map[e.category] || 0) + Math.round(e.amount * 100); return map; }, {})).sort((a, b) => b[1] - a[1]);
-  $("#category-chart").replaceChildren(...(groups.length ? groups.map(([name, cents]) => { const row = el("div", "chart-row"); const line = el("div", "chart-label"); line.append(el("strong", "", name), el("span", "", `${money(cents / 100)} · ${(cents / (expense * 100) * 100).toFixed(0)}%`)); const bar = el("div", "bar"); const fill = el("i"); fill.style.width = `${cents / (expense * 100) * 100}%`; bar.append(fill); row.append(line, bar); return row; }) : [el("div", "chart-empty", "本月暂无支出记录。")]));
+  $("#category-chart").replaceChildren(...(groups.length ? groups.map(([name, cents]) => {
+    const row = el("details", "chart-row");
+    const line = el("summary", "chart-label");
+    line.append(el("strong", "", name), el("span", "", `${money(cents / 100)} · ${(cents / (expense * 100) * 100).toFixed(0)}%`));
+    const bar = el("div", "bar"); const fill = el("i"); fill.style.width = `${cents / (expense * 100) * 100}%`; bar.append(fill);
+    const detail = el("div", "category-detail");
+    for (const entry of month.filter((e) => e.type === "支出" && e.category === name).sort((a, b) => b.date.localeCompare(a.date))) {
+      const item = el("div", "category-item");
+      item.append(el("span", "", `${entry.date}  ${entry.note || "无备注"}`), el("b", "", money(entry.amount)));
+      const edit = el("button", "edit", "编辑分类"); edit.type = "button"; edit.dataset.id = entry.id; item.append(edit); detail.append(item);
+    }
+    row.append(line, bar, detail); return row;
+  }) : [el("div", "chart-empty", "本月暂无支出记录。")]));
 }
 
 const form = $("#entry-form");
@@ -146,6 +169,7 @@ document.querySelectorAll("[data-kind]").forEach((b) => b.addEventListener("clic
 document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => $("#" + b.dataset.close).close()));
 $("#add-button").addEventListener("click", () => openEntry());
 $("#rows").addEventListener("click", (event) => { const id = event.target.closest("button[data-id]")?.dataset.id; if (id) openEntry(entries.find((e) => e.id === id)); });
+$("#category-chart").addEventListener("click", (event) => { const id = event.target.closest("button[data-id]")?.dataset.id; if (id) openEntry(entries.find((e) => e.id === id)); });
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const fields = form.elements;
@@ -180,10 +204,38 @@ function parseCsv(text) { const rows = []; let row = []; let cell = ""; let quot
 function clean(value) { return String(value || "").replace(/^\ufeff/, "").trim(); }
 function findIndex(headers, names) { return headers.findIndex((h) => names.some((n) => h.replace(/[\s（）()]/g, "").includes(n.replace(/[\s（）()]/g, "")))); }
 function parseDate(value) { const match = clean(value).match(/^(\d{4})[-/年.](\d{1,2})[-/月.](\d{1,2})/); if (!match) return ""; const date = `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}`; return validDate(date) ? date : ""; }
-function classify(type, text) { const s = text.toLowerCase(); if (type === "收入") return /退款|退回/.test(s) ? "退款" : /工资|薪资/.test(s) ? "工资" : /兼职|劳务/.test(s) ? "兼职" : "其他收入"; if (/餐|饭|食|咖啡|奶茶/.test(s)) return "餐饮"; if (/地铁|公交|车费|打车|交通/.test(s)) return "交通"; if (/书|打印|课程|资料|学习/.test(s)) return "学习"; if (/房租|水电|物业/.test(s)) return "居住"; if (/电影|游戏|娱乐/.test(s)) return "娱乐"; if (/购物|超市|日用品/.test(s)) return "购物"; return "其他"; }
+function classify(type, text) {
+  const s = text.toLowerCase();
+  if (type === "收入") {
+    if (/退款|退回/.test(s)) return "退款";
+    if (/工资|薪资|月薪/.test(s)) return "工资";
+    if (/日薪|劳务|工时/.test(s)) return "日薪/劳务";
+    if (/兼职|副业/.test(s)) return "兼职";
+    if (/奖金|绩效|补发/.test(s)) return "奖金";
+    if (/报销|垫付返还/.test(s)) return "报销";
+    if (/礼金|红包/.test(s)) return "礼金";
+    if (/利息|分红|理财|基金|股票/.test(s)) return "投资理财";
+    return "其他收入-未分类";
+  }
+  if (/早餐|午餐|晚餐|餐|饭|食|咖啡|奶茶|外卖/.test(s)) return "餐饮";
+  if (/地铁|公交|车费|打车|出租|高铁|火车|交通|停车|加油|充电/.test(s)) return "交通";
+  if (/房租|租金/.test(s)) return "居住";
+  if (/水电|电费|水费|燃气|物业/.test(s)) return "水电燃气";
+  if (/话费|宽带|网费|流量|通讯/.test(s)) return "通讯网费";
+  if (/书|打印|课程|资料|学习|考试|培训/.test(s)) return "学习";
+  if (/医院|药|医疗|看病|体检|牙/.test(s)) return "医疗健康";
+  if (/电影|游戏|娱乐|演出|音乐|酒吧/.test(s)) return "娱乐休闲";
+  if (/礼物|红包|人情|份子钱/.test(s)) return "人情往来";
+  if (/旅游|旅行|酒店|机票|景点/.test(s)) return "旅行出行";
+  if (/手机|电脑|耳机|相机|家电|数码/.test(s)) return "数码家电";
+  if (/健身|运动|球|瑜伽/.test(s)) return "运动健身";
+  if (/保险|税|社保|公积金/.test(s)) return "保险税费";
+  if (/宠物|猫|狗/.test(s)) return "宠物";
+  if (/购物|超市|日用品|衣服|鞋|美妆|网购/.test(s)) return "购物";
+  return "其他-未分类";
+}
 function stableId(source, key) { let hash = 2166136261; for (const c of `${source}:${key}`) { hash ^= c.charCodeAt(0); hash = Math.imul(hash, 16777619); } return `bill-${source}-${(hash >>> 0).toString(16)}-${key.length}`; }
-function convertBill(text, filename) {
-  const rows = parseCsv(text);
+function convertBillRows(rows, filename) {
   const ownHeader = rows.findIndex((row) => { const h = row.map(clean); return h.includes("日期") && h.includes("收支类型") && h.includes("记录ID") && findIndex(h, ["金额"]) >= 0; });
   if (ownHeader >= 0) {
     const headers = rows[ownHeader].map(clean);
@@ -192,14 +244,34 @@ function convertBill(text, filename) {
     const seen = new Set(entries.map((e) => e.id));
     for (const row of rows.slice(ownHeader + 1)) {
       const note = clean(row[index("备注")]);
-      const entry = { id: clean(row[index("记录ID")]), date: clean(row[index("日期")]), type: clean(row[index("收支类型")]), category: clean(row[index("分类")]), amount: Number(clean(row[findIndex(headers, ["金额"])])), source: clean(row[index("来源")]), note: /^'[=+\-@]/.test(note) ? note.slice(1) : note };
+      const entry = migrateEntry({ id: clean(row[index("记录ID")]), date: clean(row[index("日期")]), type: clean(row[index("收支类型")]), category: clean(row[index("分类")]), amount: Number(clean(row[findIndex(headers, ["金额"])])), source: clean(row[index("来源")]), note: /^'[=+\-@]/.test(note) ? note.slice(1) : note });
       if (!validEntry(entry) || seen.has(entry.id)) { skipped++; continue; }
       seen.add(entry.id); output.push(entry);
     }
     return { source: "月迹", items: output, skipped };
   }
+  const genericAt = rows.findIndex((row) => { const h = row.map(clean); return findIndex(h, ["日期", "时间"]) >= 0 && findIndex(h, ["收支类型", "收/支", "收支"]) >= 0 && findIndex(h, ["金额"]) >= 0; });
+  if (genericAt >= 0 && !rows[genericAt].some((value) => /交易时间|交易创建时间|付款时间/.test(clean(value)))) {
+    const headers = rows[genericAt].map(clean);
+    const dateIdx = findIndex(headers, ["日期", "时间"]); const typeIdx = findIndex(headers, ["收支类型", "收/支", "收支"]);
+    const amountIdx = findIndex(headers, ["金额"]); const categoryIdx = findIndex(headers, ["分类", "消费类型"]);
+    const noteIdx = findIndex(headers, ["备注", "交易对方", "商品名称"]);
+    const output = []; let skipped = 0; const seen = new Set(entries.map((e) => e.id));
+    for (const row of rows.slice(genericAt + 1)) {
+      const field = (idx) => idx < 0 ? "" : clean(row[idx]);
+      const date = parseDate(field(dateIdx)); const type = field(typeIdx).includes("支出") ? "支出" : field(typeIdx).includes("收入") ? "收入" : "";
+      const amount = Number(field(amountIdx).replace(/[¥￥元,\s]/g, "")); const note = field(noteIdx).slice(0, 100);
+      const suggested = migrateEntry({type, category: field(categoryIdx)}).category;
+      const category = CATEGORIES[type]?.includes(suggested) ? suggested : classify(type, `${suggested} ${note}`);
+      const id = stableId("手工记录", `${date}|${type}|${amount.toFixed(2)}|${note}`);
+      const entry = {id, date, type, amount: Math.round(amount * 100) / 100, category, source: "手工记录", note};
+      if (!validEntry(entry) || seen.has(id)) { skipped++; continue; }
+      seen.add(id); output.push(entry);
+    }
+    return {source: "Excel/表格", items: output, skipped};
+  }
   const headerAt = rows.findIndex((row) => { const h = row.map(clean); return findIndex(h, ["收/支", "收支"]) >= 0 && findIndex(h, ["金额"]) >= 0 && findIndex(h, ["交易时间", "交易创建时间", "付款时间"]) >= 0; });
-  if (headerAt < 0) throw new Error("未找到微信或支付宝账单表头，请选择平台导出的 CSV 明细文件。");
+  if (headerAt < 0) throw new Error("未找到微信或支付宝账单表头，请检查文件中的交易时间、收/支和金额列。");
   const h = rows[headerAt].map(clean); const source = h.some((v) => v.includes("交易创建时间") || v.includes("交易号")) || filename.includes("支付宝") ? "支付宝" : "微信";
   const dateIdx = findIndex(h, source === "支付宝" ? ["交易创建时间", "付款时间", "交易时间"] : ["交易时间"]);
   const typeIdx = findIndex(h, ["收/支", "收支"]); const amountIdx = findIndex(h, ["金额"]); const otherIdx = findIndex(h, ["交易对方"]); const productIdx = findIndex(h, ["商品名称", "商品"]); const statusIdx = findIndex(h, ["当前状态", "交易状态"]); const idIdx = findIndex(h, ["交易单号", "交易号"]);
@@ -216,8 +288,32 @@ function convertBill(text, filename) {
   const seen = new Set(entries.map((e) => e.id)); const unique = converted.filter((e) => { if (seen.has(e.id)) { skipped++; return false; } seen.add(e.id); return true; });
   return { source, items: unique, skipped };
 }
+function convertBill(text, filename) { return convertBillRows(parseCsv(text), filename); }
 $("#import-button").addEventListener("click", () => { pendingImport = []; $("#bill-file").value = ""; $("#import-preview").hidden = true; $("#import-error").hidden = true; $("#confirm-import").disabled = true; $("#import-dialog").showModal(); });
-$("#bill-file").addEventListener("change", async (event) => { const file = event.target.files?.[0]; if (!file) return; pendingImport = []; $("#confirm-import").disabled = true; $("#import-preview").hidden = true; $("#import-error").hidden = true; try { if (file.size > 5 * 1024 * 1024) throw new Error("文件超过 5 MB，请分批导入。"); const buffer = await file.arrayBuffer(); let text = new TextDecoder("utf-8").decode(buffer); if (text.includes("�")) text = new TextDecoder("gb18030").decode(buffer); const result = convertBill(text, file.name); pendingImport = result.items; $("#preview-stats").textContent = `${result.source}账单：可导入 ${result.items.length} 笔，跳过 ${result.skipped} 行（含重复或无效交易）`; $("#preview-list").replaceChildren(...result.items.slice(0, 5).map((e) => el("div", "preview-row", `${e.date}  ${e.type}  ${e.category}  ${money(e.amount)}  ${e.note}`))); $("#import-preview").hidden = false; $("#confirm-import").disabled = !result.items.length; } catch (error) { $("#import-error").textContent = error.message || "账单解析失败。"; $("#import-error").hidden = false; } });
+$("#bill-file").addEventListener("change", async (event) => {
+  const file = event.target.files?.[0]; if (!file) return;
+  pendingImport = []; $("#confirm-import").disabled = true; $("#import-preview").hidden = true; $("#import-error").hidden = true;
+  try {
+    if (file.size > 10 * 1024 * 1024) throw new Error("文件超过 10 MB，请分批导入。");
+    const buffer = await file.arrayBuffer();
+    let result;
+    if (/\.(xlsx|xls)$/i.test(file.name)) {
+      if (!window.XLSX) throw new Error("Excel 解析组件尚未加载，请刷新页面重试。");
+      const workbook = XLSX.read(buffer, {type: "array", cellDates: false});
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      if (!sheet) throw new Error("Excel 中没有可读取的工作表。");
+      result = convertBillRows(XLSX.utils.sheet_to_json(sheet, {header: 1, raw: false, defval: "", dateNF: "yyyy-mm-dd hh:mm:ss"}), file.name);
+    } else if (/\.csv$/i.test(file.name)) {
+      let text = new TextDecoder("utf-8").decode(buffer);
+      if (text.includes("�")) text = new TextDecoder("gb18030").decode(buffer);
+      result = convertBill(text, file.name);
+    } else throw new Error("请选择 CSV、XLSX 或 XLS 文件。");
+    pendingImport = result.items;
+    $("#preview-stats").textContent = `${result.source}账单：可导入 ${result.items.length} 笔，跳过 ${result.skipped} 行（含重复或无效交易）`;
+    $("#preview-list").replaceChildren(...result.items.slice(0, 5).map((e) => el("div", "preview-row", `${e.date}  ${e.type}  ${e.category}  ${money(e.amount)}  ${e.note}`)));
+    $("#import-preview").hidden = false; $("#confirm-import").disabled = !result.items.length;
+  } catch (error) { $("#import-error").textContent = error.message || "账单解析失败。"; $("#import-error").hidden = false; }
+});
 $("#confirm-import").addEventListener("click", async () => {
   const batch = pendingImport;
   if (!batch.length || !await persist(entries.concat(batch))) return;

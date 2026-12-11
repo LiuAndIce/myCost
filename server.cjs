@@ -47,7 +47,10 @@ async function body(request, max) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) fail(400, '请求格式无效。');
   return data;
 }
-const categories = new Map([['收入', ['工资','兼职','礼金','退款','其他收入']], ['支出', ['餐饮','交通','购物','学习','居住','娱乐','其他']]]);
+const categories = new Map([
+  ['收入', ['工资','日薪/劳务','兼职','奖金','报销','礼金','退款','投资理财','其他收入-未分类','其他收入']],
+  ['支出', ['餐饮','交通','购物','居住','水电燃气','通讯网费','学习','医疗健康','娱乐休闲','人情往来','旅行出行','数码家电','运动健身','保险税费','宠物','其他-未分类','娱乐','其他']]
+]);
 function validEntry(entry) {
   if (!entry || typeof entry !== 'object' || Object.keys(entry).length !== 7) return false;
   const {id, date, amount, type, category, source, note} = entry;
