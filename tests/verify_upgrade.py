@@ -1,8 +1,11 @@
 import csv
 import os
 import tempfile
+import json
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO, StringIO
 from pathlib import Path
+from threading import Thread
 
 from openpyxl import Workbook
 from playwright.sync_api import sync_playwright
@@ -10,6 +13,23 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "index.html"
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(ROOT), **kwargs)
+
+    def do_GET(self):
+        if self.path.startswith("/api/"):
+            self.send_response(401)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{}')
+        else:
+            super().do_GET()
+
+    def log_message(self, *args):
+        pass
 
 
 def workbook_bytes():
@@ -24,12 +44,14 @@ def workbook_bytes():
     return stream.getvalue()
 
 
+server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+Thread(target=server.serve_forever, daemon=True).start()
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get("MYCOST_BROWSER"))
     page = browser.new_page(accept_downloads=True, viewport={"width": 1360, "height": 900})
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.goto(os.environ.get("MYCOST_URL", SITE.as_uri()))
+    page.goto(os.environ.get("MYCOST_URL", f"http://127.0.0.1:{server.server_port}/"))
     page.locator("#auth-guest:not([disabled])").wait_for()
     page.locator("#auth-guest").click()
     page.locator("#import-button").click()
@@ -38,6 +60,9 @@ with sync_playwright() as playwright:
     assert "可导入 3 笔" in page.locator("#preview-stats").inner_text()
     assert "医疗健康" in page.locator("#preview-list").inner_text()
     assert "数码家电" in page.locator("#preview-list").inner_text()
+    page.locator("#preview-list select").nth(2).select_option("餐饮")
+    assert page.locator("#preview-list select").nth(2).input_value() == "餐饮"
+    page.locator("#preview-list select").nth(2).select_option("其他-未分类")
     page.locator("#confirm-import").click()
     page.locator("#category-chart summary").filter(has_text="其他-未分类").click()
     assert "未知商户" in page.locator("#category-chart .category-detail").filter(has_text="未知商户").inner_text()
@@ -49,6 +74,22 @@ with sync_playwright() as playwright:
     page.locator("#bill-file").set_input_files(str(ROOT / "samples" / "wechat-demo.csv"))
     page.locator("#import-preview").wait_for(state="visible")
     assert "可导入 3 笔" in page.locator("#preview-stats").inner_text()
+    model_requests = []
+    def mock_classify(route):
+        data = json.loads(route.request.post_data)
+        model_requests.append(data)
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"categories": ["餐饮"] + [None] * (len(data["items"]) - 1)}))
+    page.route("**/api/classify", mock_classify)
+    page.route("**/api/classify/status", lambda route: route.fulfill(status=200, content_type="application/json", body='{"enabled":true}'))
+    page.locator("#import-dialog [data-close]").last.click()
+    page.locator("#import-button").click()
+    page.locator("#bill-file").set_input_files(str(ROOT / "samples" / "wechat-demo.csv"))
+    page.locator("#smart-classify:not([disabled])").wait_for()
+    page.locator("#smart-classify").click()
+    page.locator("#classify-status").get_by_text("已分析", exact=False).wait_for()
+    assert model_requests and set(model_requests[0]["items"][0]) == {"type", "note"}
+    assert page.locator("#preview-list select").first.input_value() == "餐饮"
+    page.unroute("**/api/classify")
     page.locator("#import-dialog [data-close]").last.click()
     rows = list(csv.reader(StringIO((ROOT / "samples" / "alipay-demo.csv").read_text(encoding="utf-8"))))
     book = Workbook(); sheet = book.active
@@ -83,3 +124,4 @@ with sync_playwright() as playwright:
     assert not errors, errors
     print("PASS xlsx import, classification detail/edit, daily benefits, screenshot, mobile, no JS errors")
     browser.close()
+server.shutdown()

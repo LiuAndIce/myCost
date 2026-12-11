@@ -104,6 +104,9 @@ $('#logout').addEventListener('click', async () => {
   $('.shell').hidden = true; accountChannel?.postMessage('changed'); location.reload();
 });
 let pendingImport = [];
+let importGeneration = 0;
+let importDialogSession = 0;
+let classifying = false;
 let messageTimer;
 const monthPicker = $("#month-picker");
 monthPicker.value = localParts(new Date()).slice(0, 7);
@@ -255,12 +258,12 @@ function convertBillRows(rows, filename) {
     const headers = rows[genericAt].map(clean);
     const dateIdx = findIndex(headers, ["日期", "时间"]); const typeIdx = findIndex(headers, ["收支类型", "收/支", "收支"]);
     const amountIdx = findIndex(headers, ["金额"]); const categoryIdx = findIndex(headers, ["分类", "消费类型"]);
-    const noteIdx = findIndex(headers, ["备注", "交易对方", "商品名称"]);
+    const noteFields = [findIndex(headers, ["交易对方"]), findIndex(headers, ["商品名称"]), findIndex(headers, ["备注"])];
     const output = []; let skipped = 0; const seen = new Set(entries.map((e) => e.id));
     for (const row of rows.slice(genericAt + 1)) {
       const field = (idx) => idx < 0 ? "" : clean(row[idx]);
       const date = parseDate(field(dateIdx)); const type = field(typeIdx).includes("支出") ? "支出" : field(typeIdx).includes("收入") ? "收入" : "";
-      const amount = Number(field(amountIdx).replace(/[¥￥元,\s]/g, "")); const note = field(noteIdx).slice(0, 100);
+      const amount = Number(field(amountIdx).replace(/[¥￥元,\s]/g, "")); const note = [...new Set(noteFields.map(field).filter(Boolean))].join(" · ").slice(0, 100);
       const suggested = migrateEntry({type, category: field(categoryIdx)}).category;
       const category = CATEGORIES[type]?.includes(suggested) ? suggested : classify(type, `${suggested} ${note}`);
       const id = stableId("手工记录", `${date}|${type}|${amount.toFixed(2)}|${note}`);
@@ -274,13 +277,13 @@ function convertBillRows(rows, filename) {
   if (headerAt < 0) throw new Error("未找到微信或支付宝账单表头，请检查文件中的交易时间、收/支和金额列。");
   const h = rows[headerAt].map(clean); const source = h.some((v) => v.includes("交易创建时间") || v.includes("交易号")) || filename.includes("支付宝") ? "支付宝" : "微信";
   const dateIdx = findIndex(h, source === "支付宝" ? ["交易创建时间", "付款时间", "交易时间"] : ["交易时间"]);
-  const typeIdx = findIndex(h, ["收/支", "收支"]); const amountIdx = findIndex(h, ["金额"]); const otherIdx = findIndex(h, ["交易对方"]); const productIdx = findIndex(h, ["商品名称", "商品"]); const statusIdx = findIndex(h, ["当前状态", "交易状态"]); const idIdx = findIndex(h, ["交易单号", "交易号"]);
+  const typeIdx = findIndex(h, ["收/支", "收支"]); const amountIdx = findIndex(h, ["金额"]); const otherIdx = findIndex(h, ["交易对方"]); const productIdx = findIndex(h, ["商品名称", "商品"]); const remarkIdx = findIndex(h, ["交易备注", "备注"]); const statusIdx = findIndex(h, ["当前状态", "交易状态"]); const idIdx = findIndex(h, ["交易单号", "交易号"]);
   const converted = []; let skipped = 0;
   for (const row of rows.slice(headerAt + 1)) {
     const field = (idx) => idx < 0 ? "" : clean(row[idx]); const kind = field(typeIdx); const type = kind.includes("支出") ? "支出" : kind.includes("收入") ? "收入" : "";
     const date = parseDate(field(dateIdx)); const amount = Number(field(amountIdx).replace(/[¥￥元,\s]/g, "")); const status = field(statusIdx);
     if (!type || !date || !Number.isFinite(amount) || amount <= 0 || amount > 9999999.99 || /关闭|失败|已退款|退款成功|撤销/.test(status)) { skipped++; continue; }
-    const note = [field(otherIdx), field(productIdx)].filter(Boolean).join(" · ").slice(0, 100);
+    const note = [...new Set([field(otherIdx), field(productIdx), field(remarkIdx)].filter(Boolean))].join(" · ").slice(0, 100);
     const key = field(idIdx) || `${date}|${type}|${amount.toFixed(2)}|${note}`;
     const entry = { id: stableId(source, key), date, type, amount: Math.round(amount * 100) / 100, category: classify(type, note), source, note };
     if (validEntry(entry)) converted.push(entry); else skipped++;
@@ -289,9 +292,64 @@ function convertBillRows(rows, filename) {
   return { source, items: unique, skipped };
 }
 function convertBill(text, filename) { return convertBillRows(parseCsv(text), filename); }
-$("#import-button").addEventListener("click", () => { pendingImport = []; $("#bill-file").value = ""; $("#import-preview").hidden = true; $("#import-error").hidden = true; $("#confirm-import").disabled = true; $("#import-dialog").showModal(); });
+function renderImportPreview() {
+  $("#preview-list").replaceChildren(...pendingImport.map((entry, index) => {
+    const row = el("div", "preview-row");
+    const description = el("span", "preview-description", `${entry.date} · ${entry.type} · ${money(entry.amount)} · ${entry.note || "无备注"}`);
+    const select = el("select"); select.dataset.index = index; select.setAttribute("aria-label", `第 ${index + 1} 笔分类`);
+    select.replaceChildren(...CATEGORIES[entry.type].map((name) => { const option = el("option", "", name); option.value = name; return option; }));
+    select.value = entry.category; row.append(description, select); return row;
+  }));
+}
+$("#preview-list").addEventListener("change", event => {
+  const select = event.target.closest("select[data-index]");
+  if (select && pendingImport[Number(select.dataset.index)]) pendingImport[Number(select.dataset.index)].category = select.value;
+});
+$("#import-dialog").addEventListener("close", () => { importGeneration++; importDialogSession++; });
+$("#import-button").addEventListener("click", async () => {
+  importGeneration++; const session = ++importDialogSession; pendingImport = []; $("#bill-file").value = ""; $("#import-preview").hidden = true;
+  $("#import-error").hidden = true; $("#confirm-import").disabled = true; $("#smart-classify").disabled = true;
+  $("#classify-status").textContent = ""; $("#import-dialog").showModal();
+  try {
+    const status = await api("classify/status");
+    if (session !== importDialogSession) return;
+    $("#smart-classify").disabled = !status.enabled;
+    if (!status.enabled) $("#classify-status").textContent = "模型服务尚未配置，当前使用规则分类。";
+  } catch { if (session === importDialogSession) $("#classify-status").textContent = "暂时无法连接模型服务，当前使用规则分类。"; }
+});
+$("#smart-classify").addEventListener("click", async () => {
+  if (classifying || !pendingImport.length) return;
+  classifying = true; const generation = importGeneration;
+  $("#smart-classify").disabled = $("#confirm-import").disabled = true;
+  $("#preview-list").querySelectorAll("select").forEach(select => { select.disabled = true; });
+  let changed = 0, processed = 0;
+  try {
+    for (let start = 0; start < pendingImport.length; start += 25) {
+      const batch = pendingImport.slice(start, start + 25);
+      $("#classify-status").textContent = `正在分析 ${start + 1}–${Math.min(start + 25, pendingImport.length)} / ${pendingImport.length} 笔…`;
+      const result = await api("classify", "POST", {items:batch.map(({type, note}) => ({type, note}))});
+      if (generation !== importGeneration) return;
+      if (!Array.isArray(result.categories) || result.categories.length !== batch.length) throw new Error("分类服务返回格式无效。");
+      result.categories.forEach((category, index) => {
+        if (CATEGORIES[batch[index].type].includes(category) && category !== batch[index].category) { batch[index].category = category; changed++; }
+      });
+      processed += batch.length;
+      renderImportPreview();
+    }
+    $("#classify-status").textContent = `已分析 ${processed} 笔，调整 ${changed} 笔；请核对分类。`;
+  } catch (error) {
+    if (generation === importGeneration) $("#classify-status").textContent = `${error.message} 已分析 ${processed} 笔，未完成的记录保留原分类。`;
+  } finally {
+    classifying = false;
+    if (generation === importGeneration) {
+      $("#smart-classify").disabled = $("#confirm-import").disabled = false;
+      $("#preview-list").querySelectorAll("select").forEach(select => { select.disabled = false; });
+    }
+  }
+});
 $("#bill-file").addEventListener("change", async (event) => {
   const file = event.target.files?.[0]; if (!file) return;
+  const generation = ++importGeneration;
   pendingImport = []; $("#confirm-import").disabled = true; $("#import-preview").hidden = true; $("#import-error").hidden = true;
   try {
     if (file.size > 10 * 1024 * 1024) throw new Error("文件超过 10 MB，请分批导入。");
@@ -308,11 +366,12 @@ $("#bill-file").addEventListener("change", async (event) => {
       if (text.includes("�")) text = new TextDecoder("gb18030").decode(buffer);
       result = convertBill(text, file.name);
     } else throw new Error("请选择 CSV、XLSX 或 XLS 文件。");
+    if (generation !== importGeneration) return;
     pendingImport = result.items;
     $("#preview-stats").textContent = `${result.source}账单：可导入 ${result.items.length} 笔，跳过 ${result.skipped} 行（含重复或无效交易）`;
-    $("#preview-list").replaceChildren(...result.items.slice(0, 5).map((e) => el("div", "preview-row", `${e.date}  ${e.type}  ${e.category}  ${money(e.amount)}  ${e.note}`)));
+    renderImportPreview();
     $("#import-preview").hidden = false; $("#confirm-import").disabled = !result.items.length;
-  } catch (error) { $("#import-error").textContent = error.message || "账单解析失败。"; $("#import-error").hidden = false; }
+  } catch (error) { if (generation !== importGeneration) return; $("#import-error").textContent = error.message || "账单解析失败。"; $("#import-error").hidden = false; }
 });
 $("#confirm-import").addEventListener("click", async () => {
   const batch = pendingImport;

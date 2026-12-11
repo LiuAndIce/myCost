@@ -45,4 +45,11 @@
 .calculator-form input,.calculator-form select { display: block; width: 100%; border: 1px solid #cfdfd2; border-radius: 4px; padding: 9px; margin-top: 7px; background: #fff; color: #2b4334; font-size: 13px; }
 .calculator-form .muted { display: block; line-height: 1.6; margin: 17px 0 0; }
 .calc-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.import-tools { display: flex; align-items: center; gap: 10px; margin: 12px 0; font-size: 11px; color: #476b54; }
+#import-dialog { max-height: min(90vh, 900px); overflow: auto; }
+#import-preview .muted { display: block; line-height: 1.6; margin: 10px 0; }
+#preview-list { max-height: 300px; }
+.preview-row { align-items: center; }
+.preview-description { min-width: 0; overflow-wrap: anywhere; }
+.preview-row select { flex: 0 0 115px; min-width: 0; padding: 6px; border: 1px solid #cfdfd2; border-radius: 4px; background: #fff; color: #2b4334; font-size: 11px; }
 @media (max-width: 700px) { .topbar .header-actions { gap: 6px; } #calculator-dialog { padding: 18px; } .calc-result-grid strong { font-size: 18px; } .category-item { grid-template-columns: minmax(0,1fr) auto; } .category-item .edit { grid-column: 1 / -1; justify-self: end; } }
