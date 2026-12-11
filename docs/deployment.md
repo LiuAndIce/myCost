@@ -20,9 +20,9 @@ nginx -t && systemctl reload nginx
 
 线上配置不放入 Git。服务端接口只允许正式 HTTPS Origin，所有用户账本按服务端会话隔离。
 
-v1.1.0 的静态发布目录为 `/var/www/mycost/releases/1.1.0-efac18c`，`current` 指向它。新分类的服务端校验规则位于本仓库的 `server.cjs`；部署时同步到 `/opt/mycost/server.cjs` 并重启 `mycost-api`。旧版脚本备份为 `/opt/mycost/server.cjs.bak-20261211`。本次数据库结构未变。
+v1.2.0 的静态发布目录为 `/var/www/mycost/releases/1.2.0-1993abf`，`current` 指向它。服务端脚本位于 `/opt/mycost/server.cjs`，前一版备份为 `/opt/mycost/server.cjs.bak-20261211-v1.2.0`。本次数据库结构未变。
 
-v1.2.0 增加可选模型服务配置 `CLASSIFY_API_URL`、`CLASSIFY_API_KEY`、`CLASSIFY_MODEL`，只通过容器环境注入，不能写入静态目录、仓库、发布包或日志。三项均有效时接口才会启用；调用额度不足时页面仍可保留规则分类。配置密钥前先用虚构交易验证服务商返回正常，避免线上按钮只返回额度错误。
+v1.2.0 增加可选模型服务配置 `CLASSIFY_API_URL`、`CLASSIFY_API_KEY`、`CLASSIFY_MODEL`，只通过容器环境注入，不能写入静态目录、仓库、发布包或日志。三项均有效时接口才会启用；调用额度不足时页面仍可保留规则分类。目前本机通义密钥返回 `429 limit_requests`，线上没有注入模型密钥，按钮显示未配置。额度恢复或更换可用密钥后，先用虚构交易验证服务商返回正常，再通过容器环境注入并重建容器。
 
 ## 回退
 
